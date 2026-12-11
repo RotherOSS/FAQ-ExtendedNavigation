@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - 731e26cc3f604b5eb6354ffba51663f11e394e65 - Kernel/Output/HTML/Layout.pm
+# $origin: otobo - 84561f3ce80f54143150422ab0aeb3a8f6b60121 - Kernel/Output/HTML/Layout.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -72,6 +72,9 @@ Kernel::Output::HTML::Layout - all generic HTML functions
 =head1 DESCRIPTION
 
 All generic HTML functions. E. g. to get options fields, template processing, ...
+
+The methods implemented in the F<Kernel/Output/HTML/Layout/*.pm> module files are
+added to this module.
 
 =head1 PUBLIC INTERFACE
 
@@ -971,6 +974,8 @@ sub ChallengeTokenCheck {
         my %Data = $SessionObject->GetSessionIDData( SessionID => $SessionID );
         next SESSION if !$Data{UserID};
         next SESSION if $Data{UserID} ne $Self->{UserID};
+        next SESSION if !$Data{UserType};
+        next SESSION if $Data{UserType} ne ( $Self->{UserType} // '' );
         next SESSION if !$Data{UserChallengeToken};
 
         # check ChallengeToken
@@ -2158,7 +2163,7 @@ sub Ascii2Html {
     ${$Text} =~ s/>/&gt;/g;
     ${$Text} =~ s/"/&quot;/g;
 
-    # text -> html format quoting
+    # text -> HTML format quoting
     if ( $Param{LinkFeature} ) {
         for my $Filter (@Filters) {
             $Text = $Filter->{Object}->Post(
@@ -2166,6 +2171,20 @@ sub Ascii2Html {
                 Data   => $Text,
             );
         }
+
+        my %Safe = $Kernel::OM->Get('Kernel::System::HTMLUtils')->Safety(
+            String       => $Text,
+            NoApplet     => 1,
+            NoObject     => 1,
+            NoEmbed      => 1,
+            NoSVG        => 1,
+            NoImg        => 0,       # as filters might add images
+            NoIntSrcLoad => 0,       # as filters might add images with internal source
+            NoExtSrcLoad => 0,       # as filters might add images with external source
+            NoJavaScript => 1,
+        );
+
+        $Text = $Safe{String};
     }
 
     if ( $Param{HTMLResultMode} ) {
@@ -2815,7 +2834,10 @@ sub Attachment {
         $Headers{'X-Frame-Options'} = 'SAMEORIGIN';
     }
 
-    if ( $Param{Sandbox} && !$Kernel::OM->Get('Kernel::Config')->Get('DisableContentSecurityPolicy') ) {
+    # prevent browsers from sniffing a different content type than the declared one
+    $Headers{'X-Content-Type-Options'} = 'nosniff';
+
+    if ( $Param{Sandbox} && !$ConfigObject->Get('DisableContentSecurityPolicy') ) {
 
         # Do not allow external and inline scripts, active content, frames, but keep allowing inline styles
         #   as this is a common use case in emails.
